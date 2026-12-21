@@ -1,6 +1,7 @@
 import { Shell } from '../components/Shell';
 import { QrJoin } from '../components/QrJoin';
 import { PlayerList } from '../components/PlayerList';
+import { NarratorSettingsPanel } from '../components/NarratorSettings';
 import { tierSummary } from '../game/setup';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../game/types';
 import type { Session } from '../hooks/useGame';
@@ -17,12 +18,30 @@ export function Lobby({ session }: { session: Session }) {
       <div className="flex flex-col gap-6">
         {session.isHost && <QrJoin roomCode={session.roomCode} />}
 
+        {session.isHost && session.tableMode && (
+          <div className="panel border-gold/35 p-4 text-center">
+            <p className="eyebrow">🎙️ Speaker Mode Active</p>
+            <p className="mt-2 text-xs leading-relaxed text-ash">
+              This device will narrate the game with zero secret roles shown. Connect it to a
+              speaker and join on your own phone to play!
+            </p>
+          </div>
+        )}
+
         {!session.isHost && (
           <div className="panel p-5 text-center">
             <p className="eyebrow">You are seated</p>
             <p className="display mt-2 text-xl text-parchment">{view?.you?.name ?? session.name}</p>
             <p className="mt-2 text-sm text-ash">Waiting for the host to begin.</p>
           </div>
+        )}
+
+        {session.isHost && (
+          <NarratorSettingsPanel
+            settings={session.narratorSettings}
+            onChange={session.updateNarratorSettings}
+            onTestVoice={session.narrator.testVoice}
+          />
         )}
 
         <div>
@@ -80,8 +99,9 @@ export function Lobby({ session }: { session: Session }) {
         {session.isHost && (
           <div className="panel-inset border-gold/25 p-4">
             <p className="text-sm leading-relaxed text-ash">
-              <span className="text-gold">Keep this tab open.</span> Your phone is running the game
-              for everyone. If you close it or it goes to sleep, the room closes.
+              <span className="text-gold">Keep this tab open.</span> Your{' '}
+              {session.tableMode ? 'speaker device' : 'phone'} is running the game for everyone. If
+              you close it or it goes to sleep, the room closes.
             </p>
           </div>
         )}
@@ -93,7 +113,10 @@ export function Lobby({ session }: { session: Session }) {
             type="button"
             className="btn btn-primary"
             disabled={!canStart}
-            onClick={() => session.send({ t: 'start' })}
+            onClick={() => {
+              session.narrator.unlock();
+              session.send({ t: 'start' });
+            }}
           >
             {canStart ? 'Deal the roles' : `Need ${MIN_PLAYERS} players`}
           </button>

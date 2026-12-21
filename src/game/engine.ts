@@ -11,6 +11,7 @@ import {
   nameOf,
 } from './types';
 import type {
+  GameConfig,
   GameState,
   ItemKind,
   LogTone,
@@ -50,6 +51,7 @@ export type GameAction =
   | { t: 'rename'; id: string; name: string }
   | { t: 'setConnected'; id: string; connected: boolean }
   | { t: 'kick'; id: string }
+  | { t: 'setConfig'; config: Partial<GameConfig> }
   | { t: 'start' }
   | { t: 'ready'; id: string }
   | { t: 'nightSubmit'; id: string; kill?: string; itemTarget?: string; useItem: boolean }
@@ -88,6 +90,7 @@ function nightPending(s: GameState): string[] {
 function beginNight(s: GameState, ctx: Ctx): void {
   s.phase = 'night';
   s.night = emptyNight();
+  s.nightClosing = false;
   s.night.pending = nightPending(s);
   s.traitorChat = [];
   s.morning = null;
@@ -240,6 +243,13 @@ function resolveNight(s: GameState, ctx: Ctx): void {
   checkWin(s);
 }
 
+function configuredDiscussionMs(s: GameState): number | null {
+  const value = s.config.discussionMs;
+  if (value === 0) return null;
+  if (value !== null && value > 0) return value;
+  return discussionMs(alivePlayers(s).length);
+}
+
 function beginDay(s: GameState, ctx: Ctx): void {
   s.phase = 'day';
 
@@ -260,15 +270,24 @@ function beginDay(s: GameState, ctx: Ctx): void {
   }
 
   s.daySilent = false;
-  s.phaseEndsAt = ctx.now + discussionMs(alivePlayers(s).length);
+  const dur = configuredDiscussionMs(s);
+  s.phaseEndsAt = dur === null ? null : ctx.now + dur;
 }
 
 function beginVote(s: GameState, ctx: Ctx): void {
   s.phase = 'vote';
   s.daySilent = false;
   s.vote = { ballots: {}, doubled: [] };
-  s.phaseEndsAt =
-    ctx.now + (s.activeEvent === 'fastVote' ? DURATION.fastVote : DURATION.vote);
+  if (s.activeEvent === 'fastVote') {
+    s.phaseEndsAt = ctx.now + DURATION.fastVote;
+    return;
+  }
+  const value = s.config.voteMs;
+  if (value === 0) {
+    s.phaseEndsAt = null;
+    return;
+  }
+  s.phaseEndsAt = ctx.now + (value !== null && value > 0 ? value : DURATION.vote);
 }
 
 function voteOut(s: GameState, id: string, rolesHidden: boolean): void {
@@ -382,7 +401,8 @@ function advance(s: GameState, ctx: Ctx): void {
     case 'day':
       if (s.daySilent) {
         s.daySilent = false;
-        s.phaseEndsAt = ctx.now + discussionMs(alivePlayers(s).length);
+        const dur = configuredDiscussionMs(s);
+        s.phaseEndsAt = dur === null ? null : ctx.now + dur;
         return;
       }
       beginVote(s, ctx);
@@ -461,6 +481,12 @@ export function reduce(state: GameState, action: GameAction, ctx: Ctx): GameStat
       return s;
     }
 
+    case 'setConfig': {
+      if (s.phase !== 'lobby') return state;
+      s.config = { ...s.config, ...action.config };
+      return s;
+    }
+
     case 'start': {
       if (s.phase !== 'lobby') return state;
       if (s.players.length < MIN_PLAYERS || s.players.length > MAX_PLAYERS) return state;
@@ -536,7 +562,18 @@ export function reduce(state: GameState, action: GameAction, ctx: Ctx): GameStat
       if (inPending) {
         s.night.pending = s.night.pending.filter((id) => id !== actor.id);
       }
-      if (nightReady(s)) advance(s, ctx);
+      if (nightReady(s)) {
+        if (s.config.nightSuspenseMs > 0) {
+          if (!s.nightClosing) {
+            s.nightClosing = true;
+            const bufferEnd = ctx.now + s.config.nightSuspenseMs;
+            s.phaseEndsAt =
+              s.phaseEndsAt === null ? bufferEnd : Math.min(s.phaseEndsAt, bufferEnd);
+          }
+        } else {
+          advance(s, ctx);
+        }
+      }
       return s;
     }
 
@@ -598,7 +635,7 @@ export function reduce(state: GameState, action: GameAction, ctx: Ctx): GameStat
     }
 
     case 'rematch': {
-      const fresh = initialState(s.hostId);
+      const fresh = initialState(s.hostId, s.config);
       fresh.players = shuffled(s.players, ctx.rng).map<Player>((p) => ({
         id: p.id,
         name: p.name,

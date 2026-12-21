@@ -11,7 +11,9 @@ import { Day } from './screens/Day';
 import { Vote } from './screens/Vote';
 import { Verdict } from './screens/Verdict';
 import { GameOver } from './screens/GameOver';
+import { NarratorStage } from './screens/NarratorStage';
 import { Connecting, Problem } from './screens/Connecting';
+import { NarratorBar } from './components/NarratorBar';
 
 /**
  * Plain function rather than a nested component: screens hold local state
@@ -57,6 +59,19 @@ function screenFor(session: Session): ReactElement {
     );
   }
 
+  if (session.tableMode && session.view.phase !== 'lobby') {
+    return (
+      <NarratorStage
+        session={session}
+        narrator={session.narrator}
+        muted={session.narratorSettings.muted}
+        onToggleMute={() =>
+          session.updateNarratorSettings({ muted: !session.narratorSettings.muted })
+        }
+      />
+    );
+  }
+
   switch (session.view.phase) {
     case 'lobby':
       return <Lobby session={session} />;
@@ -81,12 +96,27 @@ function screenFor(session: Session): ReactElement {
 
 export default function App() {
   const session = useGame();
+  const showMiniBar =
+    session.isHost &&
+    !session.tableMode &&
+    session.narratorSettings.enabled &&
+    session.view !== null &&
+    session.view.phase !== 'lobby';
 
   return (
     <>
       <div className="atmosphere" aria-hidden />
       <div className="grain" aria-hidden />
       {screenFor(session)}
+      {showMiniBar && (
+        <NarratorBar
+          narrator={session.narrator}
+          muted={session.narratorSettings.muted}
+          onToggleMute={() =>
+            session.updateNarratorSettings({ muted: !session.narratorSettings.muted })
+          }
+        />
+      )}
     </>
   );
 }

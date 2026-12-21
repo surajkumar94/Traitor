@@ -1,5 +1,5 @@
 import type { PlayerView } from '../game/views';
-import type { SKIP } from '../game/types';
+import type { GameConfig, SKIP } from '../game/types';
 
 export const PROTOCOL = 'traitor-v1';
 
@@ -19,6 +19,7 @@ export type ClientMessage =
   | { t: 'anon'; text: string }
   | { t: 'rename'; name: string }
   // Host-only commands, re-checked against the host id before they are applied.
+  | { t: 'setConfig'; config: Partial<GameConfig> }
   | { t: 'start' }
   | { t: 'advance' }
   | { t: 'kick'; playerId: string }

@@ -7,7 +7,7 @@ import type { ClientMessage, HostMessage, RejectReason } from '../net/protocol';
 import { reduce } from '../game/engine';
 import type { GameAction } from '../game/engine';
 import { MAX_PLAYERS, findPlayer, initialState } from '../game/types';
-import type { GameState } from '../game/types';
+import type { GameConfig, GameState } from '../game/types';
 import { viewFor } from '../game/views';
 import type { PlayerView } from '../game/views';
 
@@ -29,8 +29,16 @@ const TICK_MS = 500;
  * Every incoming message is re-attributed to the player id bound to that
  * connection, so a phone can only ever act as itself, and host-only commands
  * are checked against the host id before they reach the reducer.
+ *
+ * When `hostPlays` is false (Table Speaker Mode), the host device sits out of
+ * the player roster and only acts as the room's narrator/screen.
  */
-export function useHost(displayName: string, enabled: boolean): HostSession {
+export function useHost(
+  displayName: string,
+  enabled: boolean,
+  hostPlays = true,
+  initialConfig?: Partial<GameConfig>,
+): HostSession {
   const [status, setStatus] = useState<HostStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [roomCode, setRoomCode] = useState('');
@@ -46,6 +54,10 @@ export function useHost(displayName: string, enabled: boolean): HostSession {
   const secretsRef = useRef(new Map<string, string>());
   const nameRef = useRef(displayName);
   nameRef.current = displayName;
+  const hostPlaysRef = useRef(hostPlays);
+  hostPlaysRef.current = hostPlays;
+  const initialConfigRef = useRef(initialConfig);
+  initialConfigRef.current = initialConfig;
 
   const broadcast = useCallback(() => {
     const state = stateRef.current;
@@ -177,6 +189,9 @@ export function useHost(displayName: string, enabled: boolean): HostSession {
         case 'rename':
           dispatch({ t: 'rename', id: playerId, name: String(message.name ?? '') });
           break;
+        case 'setConfig':
+          if (isHost) dispatch({ t: 'setConfig', config: message.config });
+          break;
         case 'start':
           if (isHost) dispatch({ t: 'start' });
           break;
@@ -219,12 +234,16 @@ export function useHost(displayName: string, enabled: boolean): HostSession {
         codeRef.current = code;
         peerRef.current = peer;
 
-        const fresh = initialState(hostId);
+        const fresh = initialState(hostId, initialConfigRef.current);
         stateRef.current = fresh;
         setRoomCode(code);
         setStatus('live');
 
-        dispatch({ t: 'join', id: hostId, name: nameRef.current || 'Host', isHost: true });
+        if (hostPlaysRef.current) {
+          dispatch({ t: 'join', id: hostId, name: nameRef.current || 'Host', isHost: true });
+        } else {
+          broadcast();
+        }
 
         peer.on('connection', (conn) => {
           let playerId: string | null = null;
@@ -297,7 +316,7 @@ export function useHost(displayName: string, enabled: boolean): HostSession {
 
   useEffect(() => {
     const state = stateRef.current;
-    if (status !== 'live' || !state) return;
+    if (status !== 'live' || !state || !hostPlaysRef.current) return;
     if (findPlayer(state, hostIdRef.current)?.name === displayName) return;
     dispatch({ t: 'rename', id: hostIdRef.current, name: displayName });
   }, [displayName, status, dispatch]);
