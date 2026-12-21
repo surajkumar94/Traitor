@@ -12,12 +12,13 @@ export type ClientStatus = 'connecting' | 'live' | 'reconnecting' | 'error' | 'c
 export interface ClientSession {
   status: ClientStatus;
   error: string | null;
+  step: string | null;
   view: PlayerView | null;
   send: (message: ClientMessage) => void;
 }
 
-const MAX_ATTEMPTS = 6;
-const RETRY_MS = 2_000;
+const MAX_ATTEMPTS = 3;
+const RETRY_MS = 1_500;
 
 /**
  * Connects a phone to the host. Identity comes from localStorage, so a refresh
@@ -27,6 +28,7 @@ const RETRY_MS = 2_000;
 export function useClient(roomCode: string, displayName: string, enabled: boolean): ClientSession {
   const [status, setStatus] = useState<ClientStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<string | null>(null);
   const [view, setView] = useState<PlayerView | null>(null);
 
   const peerRef = useRef<Peer | null>(null);
@@ -132,7 +134,10 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
     const connect = (): void => {
       if (disposed) return;
       attempt += 1;
-      joinRoom(roomCode)
+      const prefix = attempt > 1 ? `Attempt ${attempt}/${MAX_ATTEMPTS}: ` : '';
+      joinRoom(roomCode, (msg) => {
+        if (!disposed) setStep(`${prefix}${msg}`);
+      })
         .then(({ peer, connection }) => {
           if (disposed) {
             peer.destroy();
@@ -158,6 +163,7 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
 
     setStatus('connecting');
     setError(null);
+    setStep('Connecting to lobby server...');
     connect();
 
     return () => {
@@ -184,5 +190,5 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
     }
   }, [displayName, status, view?.you, send]);
 
-  return { status, error, view, send };
+  return { status, error, step, view, send };
 }

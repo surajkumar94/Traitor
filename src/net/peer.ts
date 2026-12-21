@@ -50,14 +50,28 @@ export function codeFromLocation(): string | null {
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.services.mozilla.com' },
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 function newPeer(id?: string): Peer {
   // The public PeerJS broker handles signalling only; game traffic is direct
-  // browser-to-browser, so no game data ever reaches a third party.
+  // browser-to-browser (or via TURN relay when a strict NAT/firewall blocks direct P2P).
   const options = {
     debug: 0,
     config: { iceServers: ICE_SERVERS },
@@ -109,10 +123,14 @@ export interface JoinedRoom {
   connection: DataConnection;
 }
 
-const JOIN_TIMEOUT_MS = 12_000;
+const JOIN_TIMEOUT_MS = 14_000;
 
-export function joinRoom(code: string): Promise<JoinedRoom> {
+export function joinRoom(
+  code: string,
+  onStatus?: (step: string) => void,
+): Promise<JoinedRoom> {
   return new Promise((resolve, reject) => {
+    onStatus?.('Connecting to lobby server...');
     const peer = newPeer();
     let settled = false;
 
@@ -130,14 +148,32 @@ export function joinRoom(code: string): Promise<JoinedRoom> {
     );
 
     peer.on('open', () => {
+      onStatus?.(`Calling room ${code.toUpperCase()}...`);
       const connection = peer.connect(peerIdForRoom(code), {
         reliable: true,
         serialization: 'json',
       });
+
+      const watchIce = (): void => {
+        const pc = connection.peerConnection;
+        if (!pc) return;
+        const report = (): void => {
+          onStatus?.(`Connecting to room ${code.toUpperCase()} (${pc.iceConnectionState})...`);
+          if (pc.iceConnectionState === 'failed') {
+            fail(new Error('Direct connection failed (ICE failed). Try switching networks.'));
+          }
+        };
+        pc.addEventListener('iceconnectionstatechange', report);
+        report();
+      };
+      // PeerJS creates peerConnection synchronously on connect in browsers.
+      watchIce();
+
       connection.on('open', () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        onStatus?.('Connected! Entering lobby...');
         resolve({ peer, connection });
       });
       connection.on('error', (err: Error) => fail(err));

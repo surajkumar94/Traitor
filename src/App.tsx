@@ -53,7 +53,8 @@ function screenFor(session: Session): ReactElement {
         detail={
           session.isHost
             ? 'Claiming a room code so your friends can scan in.'
-            : `Knocking on room ${session.roomCode}. Give it a moment on a slow connection.`
+            : (session.connectStep ??
+              `Knocking on room ${session.roomCode}. Give it a moment on a slow connection.`)
         }
       />
     );

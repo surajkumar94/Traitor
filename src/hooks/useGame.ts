@@ -30,6 +30,7 @@ export interface Session {
   /** 'connecting' | 'live' | 'reconnecting' | 'error' | 'closed' */
   status: 'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'closed';
   error: string | null;
+  connectStep: string | null;
   isHost: boolean;
   /** True when the host device sits out as a dedicated Table Speaker / Narrator. */
   tableMode: boolean;
@@ -154,6 +155,7 @@ export function useGame(): Session {
                 ? 'connecting'
                 : 'idle',
         error: host.error,
+        connectStep: null,
         isHost: true,
         tableMode,
         startHosting,
@@ -177,6 +179,7 @@ export function useGame(): Session {
         view: client.view,
         status: client.status,
         error: client.error,
+        connectStep: client.step,
         isHost: false,
         tableMode: false,
         startHosting,
@@ -199,6 +202,7 @@ export function useGame(): Session {
       view: null,
       status: 'idle',
       error: null,
+      connectStep: null,
       isHost: false,
       tableMode: false,
       startHosting,

@@ -266,6 +266,15 @@ export function useHost(
           conn.on('error', () => conn.close());
         });
 
+        peer.on('disconnected', () => {
+          if (disposed || peer.destroyed) return;
+          try {
+            peer.reconnect();
+          } catch {
+            /* ignore */
+          }
+        });
+
         peer.on('error', (err: Error) => {
           if (disposed) return;
           setError(err.message);
