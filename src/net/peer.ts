@@ -47,10 +47,22 @@ export function codeFromLocation(): string | null {
   return code.length === CODE_LENGTH ? code : null;
 }
 
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.services.mozilla.com' },
+];
+
 function newPeer(id?: string): Peer {
   // The public PeerJS broker handles signalling only; game traffic is direct
   // browser-to-browser, so no game data ever reaches a third party.
-  return id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+  const options = {
+    debug: 0,
+    config: { iceServers: ICE_SERVERS },
+  };
+  return id ? new Peer(id, options) : new Peer(options);
 }
 
 export interface HostedRoom {
@@ -118,7 +130,10 @@ export function joinRoom(code: string): Promise<JoinedRoom> {
     );
 
     peer.on('open', () => {
-      const connection = peer.connect(peerIdForRoom(code), { reliable: true });
+      const connection = peer.connect(peerIdForRoom(code), {
+        reliable: true,
+        serialization: 'json',
+      });
       connection.on('open', () => {
         if (settled) return;
         settled = true;
@@ -130,7 +145,11 @@ export function joinRoom(code: string): Promise<JoinedRoom> {
 
     peer.on('error', (err: Error & { type?: string }) => {
       if (err.type === 'peer-unavailable') {
-        fail(new Error('No room with that code is open right now.'));
+        const notFound = new Error(
+          'No room with that code is open right now. Check the code on the host screen.',
+        ) as Error & { fatal?: boolean };
+        notFound.fatal = true;
+        fail(notFound);
         return;
       }
       fail(err);

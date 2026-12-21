@@ -40,6 +40,8 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
     let disposed = false;
     let attempt = 0;
     let retryTimer: number | undefined;
+    let hasConnected = false;
+    let retryScheduled = false;
 
     const teardown = (): void => {
       connRef.current?.close();
@@ -51,6 +53,7 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
     const attach = (peer: Peer, connection: DataConnection): void => {
       peerRef.current = peer;
       connRef.current = connection;
+      retryScheduled = false;
 
       const seat = seatFor(roomCode);
       const hello: ClientMessage = {
@@ -59,7 +62,12 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
         secret: seat.secret,
         name: nameRef.current,
       };
-      connection.send(hello);
+      try {
+        connection.send(hello);
+      } catch {
+        scheduleRetry();
+        return;
+      }
 
       connection.on('data', (raw) => {
         if (disposed || !isHostMessage(raw)) return;
@@ -67,10 +75,12 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
         switch (message.t) {
           case 'welcome':
             attempt = 0;
+            hasConnected = true;
             setStatus('live');
             setError(null);
             break;
           case 'view':
+            hasConnected = true;
             setStatus('live');
             setView(message.view);
             break;
@@ -99,16 +109,24 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
     };
 
     const scheduleRetry = (): void => {
-      if (disposed || attempt >= MAX_ATTEMPTS) {
-        if (!disposed && attempt >= MAX_ATTEMPTS) {
-          setStatus((current) => (current === 'error' || current === 'closed' ? current : 'error'));
-          setError((current) => current ?? 'Lost contact with the host. Ask them to re-share the code.');
-        }
+      if (disposed || retryScheduled) return;
+      if (attempt >= MAX_ATTEMPTS) {
+        setStatus((current) => (current === 'error' || current === 'closed' ? current : 'error'));
+        setError((current) =>
+          current ??
+          (hasConnected
+            ? 'Lost contact with the host. Ask them to re-share the code.'
+            : 'Could not connect to the host. Make sure both devices are on the same Wi-Fi (or hotspot) and try again.'),
+        );
         return;
       }
-      setStatus('reconnecting');
+      retryScheduled = true;
+      setStatus(hasConnected ? 'reconnecting' : 'connecting');
       teardown();
-      retryTimer = window.setTimeout(connect, RETRY_MS);
+      retryTimer = window.setTimeout(() => {
+        retryScheduled = false;
+        connect();
+      }, RETRY_MS);
     };
 
     const connect = (): void => {
@@ -122,11 +140,16 @@ export function useClient(roomCode: string, displayName: string, enabled: boolea
           }
           attach(peer, connection);
         })
-        .catch((err: Error) => {
+        .catch((err: Error & { fatal?: boolean }) => {
           if (disposed) return;
-          if (attempt >= MAX_ATTEMPTS) {
+          if (err.fatal || attempt >= MAX_ATTEMPTS) {
+            attempt = MAX_ATTEMPTS;
             setStatus('error');
-            setError(err.message);
+            setError(
+              err.fatal
+                ? err.message
+                : `${err.message} Put all phones and the host on the same Wi-Fi or hotspot.`,
+            );
             return;
           }
           scheduleRetry();

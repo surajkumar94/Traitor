@@ -144,7 +144,11 @@ export function useHost(
           secret,
           roomCode: codeRef.current,
         };
-        conn.send(welcome);
+        try {
+          conn.send(welcome);
+        } catch {
+          // Connection dropped mid-handshake; close handler will clean up.
+        }
         dispatch({ t: 'join', id: claimedId, name: message.name, isHost: false });
         dispatch({ t: 'setConnected', id: claimedId, connected: true });
         broadcast();
