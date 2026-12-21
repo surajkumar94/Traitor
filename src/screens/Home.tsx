@@ -67,6 +67,13 @@ export function Home({ session }: { session: Session }) {
             >
               Host a game
             </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={session.startTableHost}
+            >
+              🎙️ Host as Narrator (Speaker Mode)
+            </button>
 
             <div className="panel p-5">
               <label className="eyebrow" htmlFor="code">

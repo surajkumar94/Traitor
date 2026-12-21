@@ -100,12 +100,24 @@ export interface VoteReport {
   rolesHidden: boolean;
 }
 
+export interface GameConfig {
+  /** Discussion duration in ms, or null for manual host advance. */
+  discussionMs: number | null;
+  /** Vote duration in ms, or null to wait until everyone votes (or host ends). */
+  voteMs: number | null;
+  /** Short dramatic buffer before dawn when all night actors finish early. */
+  nightSuspenseMs: number;
+}
+
 export interface GameState {
   phase: Phase;
   round: number;
   hostId: string;
+  config: GameConfig;
   players: Player[];
   night: NightState;
+  /** True once night actors finished early and we are in the anti-leak suspense pause. */
+  nightClosing: boolean;
   vote: VoteState;
   activeEvent: EventKind | null;
   eventHistory: EventKind[];
@@ -128,13 +140,21 @@ export function emptyNight(): NightState {
   return { kill: {}, shield: {}, scan: {}, spy: {}, fake: {}, pending: [] };
 }
 
-export function initialState(hostId: string): GameState {
+export const DEFAULT_CONFIG: GameConfig = {
+  discussionMs: null,
+  voteMs: null,
+  nightSuspenseMs: 0,
+};
+
+export function initialState(hostId: string, config?: Partial<GameConfig>): GameState {
   return {
     phase: 'lobby',
     round: 0,
     hostId,
+    config: { ...DEFAULT_CONFIG, ...config },
     players: [],
     night: emptyNight(),
+    nightClosing: false,
     vote: { ballots: {}, doubled: [] },
     activeEvent: null,
     eventHistory: [],
